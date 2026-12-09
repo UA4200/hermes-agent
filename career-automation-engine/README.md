@@ -49,6 +49,38 @@ Node and Python clients were exercised directly in this session
 (`validate-config.js`'s connectivity check actually creates and reads
 the file), so this backend is more thoroughly verified than the rest.
 
+## Fixed from automated review
+
+Codex reviewed this PR once it was marked ready and flagged four real
+issues, all fixed:
+
+- **Dashboard was reachable from the network, not just localhost.**
+  `app.listen()` with no host binds all interfaces by default, and the
+  permissive `cors()` middleware accepted any origin — together, any
+  other client on the same network could hit `/api/approve` and submit
+  real applications without Nathan's review, defeating the entire
+  point of the approval gate. Now binds explicitly to `127.0.0.1`;
+  `cors()` is removed (the dashboard only ever calls its own
+  same-origin API, so it was never needed).
+- **Approve/Reject didn't check which job they were acting on.** With
+  two tabs open, or a stale page after a status change, clicking
+  Approve in a tab still showing the *previous* job could approve
+  whatever is currently `FORM_FILLED` instead. The dashboard now sends
+  the displayed job's id with each decision, and the server rejects a
+  mismatch (409) instead of acting on it.
+- **A submit click was trusted even with no evidence it worked.** A
+  validation error (missing required field, etc.) can block an ATS's
+  submit without the click itself failing — this was still recorded as
+  `SUBMITTED`. Now checks for a visible error first (→ `ERROR`, not
+  submitted), and if there's neither an error nor a confirmation,
+  flags it `NEEDS_VERIFICATION` with a screenshot instead of guessing.
+- **`~/...` tracker/resume paths weren't expanded.** `.env` values
+  aren't shell-expanded, so the macOS Drive path SETUP.md itself
+  recommends (`~/Library/CloudStorage/...`) would silently create a
+  literal `~` folder under the project instead of writing to Drive.
+  Both `config.js` and `tracker_csv.py` now expand a leading `~` to
+  the home directory before resolving the path.
+
 ## Real risk you're accepting
 
 Auto-filling and auto-submitting applications via Playwright against
@@ -130,4 +162,6 @@ resumeUsed | formType | status | submittedDate | confirmationCode |
 nextAction`
 
 Status flows: `SCORED → FORM_FILLED → SUBMITTED` (or `REJECTED` /
-`ERROR`).
+`ERROR` / `NEEDS_VERIFICATION` — the submit click happened but no
+confirmation text or validation error was detected either way, so it's
+flagged for a manual look rather than assumed successful).

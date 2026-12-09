@@ -18,7 +18,11 @@ FIELDS = [
 
 class TrackerClient:
     def __init__(self, path: str):
-        self.path = path
+        # .env values aren't shell-expanded, so a literal "~" (as
+        # SETUP.md's own macOS Drive path example uses) needs explicit
+        # expansion here — os.path.dirname/exists would otherwise treat
+        # it as a literal directory named "~" under the cwd.
+        self.path = os.path.expanduser(path)
         os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
         if not os.path.exists(self.path):
             with open(self.path, "w", newline="") as f:

@@ -160,6 +160,26 @@ async function captureConfirmation(page) {
   return null;
 }
 
+/**
+ * Best-effort check for a validation error that would have blocked the
+ * submit click from actually going through (e.g. a required field the
+ * auto-fill missed). Caller must still treat a null result as "no
+ * error detected", not "confirmed submitted" — see captureConfirmation.
+ */
+async function detectSubmitError(page) {
+  const selectors = [
+    '[class*=error]', '[role="alert"]', '[aria-invalid="true"]', '.invalid-feedback',
+  ];
+  for (const sel of selectors) {
+    const el = page.locator(sel).first();
+    if (await el.count()) {
+      const text = (await el.textContent())?.trim();
+      if (text) return text;
+    }
+  }
+  return null;
+}
+
 module.exports = {
   detectATS,
   fillApplicationForm,
@@ -168,4 +188,5 @@ module.exports = {
   screenshotOnError,
   submitForm,
   captureConfirmation,
+  detectSubmitError,
 };

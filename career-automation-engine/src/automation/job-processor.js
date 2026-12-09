@@ -9,6 +9,7 @@ const tracker = require('../lib/tracker');
 const {
   detectATS, fillApplicationForm, detectScreeningQuestions,
   screenshotForReview, screenshotOnError, submitForm, captureConfirmation,
+  detectSubmitError,
 } = require('./playwright-automation');
 
 const POLL_MS = 2000;
@@ -69,13 +70,35 @@ async function processJob(browser, job) {
   if (decision === 'APPROVED') {
     try {
       await submitForm(page);
-      const confirmation = await captureConfirmation(page);
-      await tracker.updateJobRow(jobId, {
-        status: 'SUBMITTED',
-        submittedDate: new Date().toISOString(),
-        confirmationCode: confirmation || '(not captured — verify manually)',
-      });
-      logger.info(`SUBMITTED job ${jobId}${confirmation ? ` — confirmation: ${confirmation}` : ' — no confirmation text found, verify manually'}`);
+      const submitError = await detectSubmitError(page);
+      if (submitError) {
+        // The click happened but a validation error is visible on the
+        // page — treat as not submitted rather than assuming the click
+        // succeeded, so this doesn't get silently dropped from review.
+        await screenshotOnError(page, config.automation.screenshotDir, jobId, new Error(`Submit blocked: ${submitError}`));
+        await tracker.updateJobRow(jobId, { status: 'ERROR', nextAction: `Submission blocked, not submitted: ${submitError}` });
+        logger.error(`Job ${jobId}: submit blocked — ${submitError}`);
+      } else {
+        const confirmation = await captureConfirmation(page);
+        if (confirmation) {
+          await tracker.updateJobRow(jobId, {
+            status: 'SUBMITTED',
+            submittedDate: new Date().toISOString(),
+            confirmationCode: confirmation,
+          });
+          logger.info(`SUBMITTED job ${jobId} — confirmation: ${confirmation}`);
+        } else {
+          // No error, but no positive confirmation either — ambiguous.
+          // Don't mark SUBMITTED on a guess; flag for a human to check
+          // instead of silently excluding it from future processing.
+          const verifyScreenshot = await screenshotForReview(page, config.automation.screenshotDir, `${jobId}_postsubmit`);
+          await tracker.updateJobRow(jobId, {
+            status: 'NEEDS_VERIFICATION',
+            nextAction: `No confirmation or error detected after submit — verify manually (screenshot: ${verifyScreenshot})`,
+          });
+          logger.info(`Job ${jobId}: submit clicked, no confirmation or error detected — flagged for manual verification.`);
+        }
+      }
     } catch (err) {
       await screenshotOnError(page, config.automation.screenshotDir, jobId, err);
       await tracker.updateJobRow(jobId, { status: 'ERROR', nextAction: `Submit failed: ${err.message}` });

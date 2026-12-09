@@ -41,11 +41,14 @@ async function poll() {
   }
 }
 
+let currentJobId = null;
+
 function render(data) {
   const statusEl = document.getElementById('status');
   const cardEl = document.getElementById('card');
 
   if (data.status === 'IDLE' || !data.job) {
+    currentJobId = null;
     statusEl.textContent = 'Idle — waiting for job-processor.js to fill the next application.';
     cardEl.innerHTML = '<div class="idle">No application awaiting review.</div>';
     return;
@@ -53,6 +56,7 @@ function render(data) {
 
   statusEl.textContent = 'Awaiting Your Approval';
   const job = data.job;
+  currentJobId = job.id;
   const filled = (job.filled || []).join(', ') || 'none';
   const missed = (job.missed || []).join(', ');
 
@@ -73,7 +77,12 @@ function render(data) {
 }
 
 async function decide(action) {
-  await fetch('/api/' + action, { method: 'POST' });
+  if (!currentJobId) return;
+  await fetch('/api/' + action, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: currentJobId }),
+  });
   poll();
   loadLog();
 }

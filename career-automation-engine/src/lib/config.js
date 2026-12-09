@@ -1,9 +1,20 @@
 require('dotenv').config();
+const os = require('os');
 const path = require('path');
 
 function required(name, fallback = undefined) {
   const v = process.env[name] ?? fallback;
   return v;
+}
+
+// .env values aren't shell-expanded, so a literal "~" (as SETUP.md's
+// own macOS Drive path example uses) would otherwise end up resolved
+// as a directory named "~" under cwd instead of the home directory.
+function resolvePath(value) {
+  if (value.startsWith('~/') || value === '~') {
+    value = path.join(os.homedir(), value.slice(1));
+  }
+  return path.resolve(process.cwd(), value);
 }
 
 const config = {
@@ -17,7 +28,7 @@ const config = {
     // Point this at a folder Google Drive for Desktop syncs to get the
     // tracker into Drive/your phone with zero API setup. Defaults to a
     // local file in this project if unset.
-    path: path.resolve(process.cwd(), required('TRACKER_PATH', './data/tracker.csv')),
+    path: resolvePath(required('TRACKER_PATH', './data/tracker.csv')),
   },
   indeed: {
     sessionCookie: required('INDEED_SESSION_COOKIE'),
@@ -31,17 +42,17 @@ const config = {
     lastName: required('APPLICANT_LAST_NAME'),
     email: required('APPLICANT_EMAIL'),
     phone: required('APPLICANT_PHONE'),
-    resumePath: required('RESUME_PATH', './resume.pdf'),
+    resumePath: resolvePath(required('RESUME_PATH', './resume.pdf')),
   },
   automation: {
     dashboardPort: Number(required('DASHBOARD_PORT', '3000')),
     headless: required('HEADLESS_BROWSER', 'true') !== 'false',
     screenshotOnError: required('SCREENSHOT_ON_ERROR', 'true') !== 'false',
-    screenshotDir: path.resolve(process.cwd(), required('SCREENSHOT_DIR', './screenshots')),
+    screenshotDir: resolvePath(required('SCREENSHOT_DIR', './screenshots')),
   },
   logging: {
     level: required('LOG_LEVEL', 'INFO'),
-    dir: path.resolve(process.cwd(), required('LOG_DIR', './logs')),
+    dir: resolvePath(required('LOG_DIR', './logs')),
   },
   stateFile: path.resolve(process.cwd(), 'state/current-job.json'),
 };
